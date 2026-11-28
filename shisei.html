@@ -113,7 +113,7 @@ html.camon,html.camon body{overflow:hidden;background:#0e3f39}html.camon body>he
 #cv,#co{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .camtop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;right:70px;color:#fff;background:rgba(0,0,0,.45);border-radius:10px;padding:8px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:15px}
 .camtop b{font-size:17px}.camtop div{grid-column:1/3;font-size:14px;opacity:.9}
-.camsens{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;font-size:13px;background:rgba(0,0,0,.45);border-radius:8px;padding:6px 10px;max-width:60%}
+.camsens{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;font-size:16px;font-weight:700;background:rgba(0,0,0,.55);border-radius:8px;padding:8px 12px;max-width:60%}.camsens.ng{color:#ffd600}
 .camx{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:12px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px}
 .camtm{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;font-size:14px;background:rgba(0,0,0,.45);border-radius:8px;padding:8px 10px;display:flex;gap:6px;align-items:center}
 .camshot{position:absolute;right:16px;top:50%;transform:translateY(-50%);width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.25);padding:0}
@@ -536,11 +536,16 @@ function camDraw(){const cv=$('#co'),b=vidBox(),dpr=window.devicePixelRatio||1;c
   const RING=12;c.beginPath();c.arc(cx,ty,RING,0,7);c.stroke();   // 中心の○（少し小さく・代表 10/29）。●の大きさは同じ
   if(!has){c.setLineDash([]);CAM.ok=true;$('#camS').textContent='傾きセンサーが使えないので、線は動きません。床や壁と線を目で合わせてください。';
     c.strokeStyle='rgba(255,90,54,.95)';c.lineWidth=2;c.beginPath();c.moveTo(b.x,ty);c.lineTo(b.x+b.w,ty);c.stroke();$('#camShot').classList.remove('ok');return}
-  const R=CAM.roll,P=CAM.pitch,ok=CAM.okH?(Math.abs(R)<1.3&&Math.abs(P)<3.5):(Math.abs(R)<1&&Math.abs(P)<3);CAM.okH=ok;CAM.ok=ok;   // 赤のあいだに少し傾くと、すぐ黄色に戻す（前は2度・4.5度まで赤のままで、●が○から出ていた・10/29）
-  $('#camS').textContent=`左右 ${R>=0?'+':''}${R.toFixed(1)}°・上下 ${P>=0?'+':''}${P.toFixed(1)}°${ok?'　まっすぐです':''}`;
+  /* 11/29（代表 11/29「多少傾けても線がぶれなさ過ぎて 端末の傾きに気が付かない」）：
+     ・赤（まっすぐ）の範囲を狭く：左右 0.7度・上下 1.5度まで（前は 左右1度・上下3度）。赤のあいだは 左右1度・上下2度までは赤のまま（手ブレでちらつかせない）
+     ・●は 傾いた分だけ動く（前は 上下3.5度まで 3ピクセルしか動かなかった）。黄色の線は 傾きの2倍の角度で見せる（小さな傾きに気づけるように）
+     ・傾いているあいだは 画面のまわりに黄色の枠。手ブレのならし（約0.5秒）は そのまま */
+  const R=CAM.roll,P=CAM.pitch,ok=CAM.okH?(Math.abs(R)<1&&Math.abs(P)<2):(Math.abs(R)<0.7&&Math.abs(P)<1.5);CAM.okH=ok;CAM.ok=ok;   // 赤のあいだに少し傾くと、すぐ黄色に戻す（前は2度・4.5度まで赤のままで、●が○から出ていた・10/29）
+  $('#camS').textContent=`左右 ${R>=0?'+':''}${R.toFixed(1)}°・上下 ${P>=0?'+':''}${P.toFixed(1)}°${ok?'　まっすぐです':'　傾いています'}`;$('#camS').classList.toggle('ng',!ok);
   if(!ok){c.beginPath();c.moveTo(b.x,ty);c.lineTo(b.x+b.w,ty);c.stroke()}   // 画面の基準（白い破線）
-  c.setLineDash([]);const aP=Math.abs(P),dy0=aP<=3.5?aP/3.5*3:3+(aP-3.5)*b.h/60,dy=Math.sign(P)*Math.min(b.h/2,dy0),L=b.w;   // 赤になる範囲（上下3.5度まで）は●が○の中、外れると大きく動く
-  c.save();c.translate(cx,ty+dy);c.rotate(-R*Math.PI/180);c.strokeStyle=ok?'rgba(255,70,40,1)':'rgba(255,214,0,1)';c.lineWidth=ok?2.5:2;c.beginPath();c.moveTo(-L,0);c.lineTo(L,0);c.stroke();c.restore();
+  c.setLineDash([]);const aP=Math.abs(P),dy0=aP<=2?aP/2*RING:RING+(aP-2)*b.h/50,dy=Math.sign(P)*Math.min(b.h/2,dy0),L=b.w,RV=Math.max(-45,Math.min(45,R*2));
+  if(!ok){c.strokeStyle='rgba(255,214,0,.95)';c.lineWidth=6;c.strokeRect(b.x+3,b.y+3,b.w-6,b.h-6)}   // 赤になる範囲（上下3.5度まで）は●が○の中、外れると大きく動く
+  c.save();c.translate(cx,ty+dy);c.rotate(-RV*Math.PI/180);c.strokeStyle=ok?'rgba(255,70,40,1)':'rgba(255,214,0,1)';c.lineWidth=ok?2.5:2;c.beginPath();c.moveTo(-L,0);c.lineTo(L,0);c.stroke();c.restore();
   c.beginPath();c.arc(cx,ty+dy,9,0,7);c.fillStyle=ok?'#ff4628':'#ffd600';c.fill();
   $('#camShot').classList.toggle('ok',ok)}
 function camShoot(){const v=$('#cv');if(!v.videoWidth)return;const vw=v.videoWidth,vh=v.videoHeight,k=Math.min(1,1280/Math.max(vw,vh));
