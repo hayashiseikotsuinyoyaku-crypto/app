@@ -45,7 +45,7 @@ body.pt .staff{display:none}body.pt .card h2{font-size:20px}body.pt table.fm{fon
 #cam{position:fixed;inset:0;background:linear-gradient(160deg,#0e3f39,#1f6f63);z-index:50}
 .camwrap{position:absolute;inset:0}#cv,#co{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .camtop{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;right:70px;color:#fff;background:rgba(0,0,0,.45);border-radius:10px;padding:8px 12px;font-size:15px}.camtop b{font-size:17px;display:block}
-.camsens{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;font-size:15px;font-weight:700;background:rgba(0,0,0,.5);border-radius:8px;padding:8px 12px;max-width:70%}
+.camsens{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;font-size:15px;font-weight:700;background:rgba(0,0,0,.5);border-radius:8px;padding:8px 12px;max-width:70%}.camsens.ng{color:#ffd600}
 .camx,.camflip{position:absolute;right:12px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px}
 .camx{top:calc(env(safe-area-inset-top,0px) + 10px)}.camflip{top:calc(env(safe-area-inset-top,0px) + 66px)}
 .camshot{position:absolute;right:16px;top:50%;transform:translateY(-50%);width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.25);padding:0}
@@ -261,28 +261,48 @@ $('#ovR').addEventListener('input',drawCmp);
 $('#vStaff').onclick=()=>{document.body.classList.remove('pt');$('#vStaff').setAttribute('aria-pressed','true');$('#vPt').setAttribute('aria-pressed','false')};
 $('#vPt').onclick=()=>{document.body.classList.add('pt');$('#vPt').setAttribute('aria-pressed','true');$('#vStaff').setAttribute('aria-pressed','false')};
 // ---- カメラ：顔の枠。顔の向き・真顔を見て、まっすぐなら赤いボタン ----
-const CAM={k:'B',facing:'environment',st:null,raf:0,busy:false,last:0,ck:null,pv:null};
+const CAM={k:'B',facing:'environment',st:null,raf:0,busy:false,last:0,ck:null,pv:null,gv:null,g:0,roll:0,pitch:0,okH:false};
+/* 11/29（代表 11/29「あまり使わないフェイスも同じように仕様合わせておいてね」）：ぴかっto！ボディと同じ「端末の傾き」の線を フェイスにも。
+   ・手で持つので 端末の傾きに気づけるように：黄色の線（傾きの2倍の角度で見せる）と ●（傾いた分だけ動く）、傾いているあいだは黄色の枠
+   ・赤（まっすぐ）は 左右0.7度・上下1.5度まで。赤のあいだは 左右1度・上下2度までは赤のまま（手ブレでちらつかせない）。手ブレのならしは約0.5秒
+   ・傾きのセンサーがない端末（パソコンなど）では 今までどおり 顔の向きだけで見る */
+const deg=r=>r*180/Math.PI;
+function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+  let x=a.x,y=a.y,z=a.z;const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  if(ang===90){[x,y]=[-y,x]}else if(ang===-90||ang===270){[x,y]=[y,-x]}else if(ang===180){x=-x;y=-y}
+  const now=Date.now(),G=CAM.gv;
+  if(!G||now-CAM.g>1500){CAM.gv={x,y,z}}else{const k=Math.min(0.1,(now-CAM.g)/500);G.x+=(x-G.x)*k;G.y+=(y-G.y)*k;G.z+=(z-G.z)*k}
+  const v=CAM.gv,r0=deg(Math.atan2(v.x,-v.y));CAM.roll=((r0+45)%90+90)%90-45;CAM.pitch=deg(Math.atan2(v.z,Math.hypot(v.x,v.y)));CAM.g=now}
 async function camStart(){try{if(CAM.st)CAM.st.getTracks().forEach(t=>t.stop());CAM.st=null;CAM.st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:CAM.facing},width:{ideal:1920},height:{ideal:1920}}})}catch(e){return false}
   const v=$('#cv');v.srcObject=CAM.st;try{await v.play()}catch(e){}return true}
-async function camOpen(k){CAM.k=k;$('#camT').textContent=k==='B'?'施術前':'施術後';
+async function camOpen(k){CAM.k=k;CAM.gv=null;CAM.g=0;CAM.okH=false;$('#camT').textContent=k==='B'?'施術前':'施術後';
+  try{if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function')await DeviceMotionEvent.requestPermission()}catch(e){}
+  window.addEventListener('devicemotion',onMotion);
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)||!(await camStart())){$('#s'+k).textContent='この画面ではカメラを使えません。「写真から選ぶ」で撮ってください。';return}
   $('#cam').hidden=false;$('#camPv').hidden=true;$('#cam').classList.remove('pv');getFL().catch(()=>{});loop()}
 function loop(){cancelAnimationFrame(CAM.raf);const f=()=>{camDraw();CAM.raf=requestAnimationFrame(f)};f()}
-function camClose(){cancelAnimationFrame(CAM.raf);if(CAM.st)CAM.st.getTracks().forEach(t=>t.stop());CAM.st=null;CAM.pv=null;$('#cam').hidden=true}
+function camClose(){window.removeEventListener('devicemotion',onMotion);cancelAnimationFrame(CAM.raf);if(CAM.st)CAM.st.getTracks().forEach(t=>t.stop());CAM.st=null;CAM.pv=null;$('#cam').hidden=true}
 function vidBox(){const v=$('#cv'),W=v.clientWidth,H=v.clientHeight,vw=v.videoWidth||W,vh=v.videoHeight||H,s=Math.min(W/vw,H/vh);return {x:(W-vw*s)/2,y:(H-vh*s)/2,w:vw*s,h:vh*s,W,H,s}}
 async function camCheck(){const v=$('#cv');if(CAM.busy||!v.videoWidth||Date.now()-CAM.last<300)return;CAM.busy=true;CAM.last=Date.now();
   try{const k=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight)),cv=document.createElement('canvas');cv.width=Math.round(v.videoWidth*k);cv.height=Math.round(v.videoHeight*k);cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
     const r=await detect(cv);CAM.ck=Object.assign(FM.check(r.L,cv.width,cv.height,r.bs),{L:r.L,w:cv.width,h:cv.height})}catch(e){CAM.ck={ok:false,msg:'顔の分析を読み込んでいます…'}}CAM.busy=false}
 function camDraw(){const cv=$('#co'),b=vidBox(),dpr=window.devicePixelRatio||1,cw=Math.round(b.W*dpr),ch=Math.round(b.H*dpr);if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
   const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,b.W,b.H);camCheck();
-  const cx=b.x+b.w/2,cy=b.y+b.h*0.46,rx=Math.min(b.w,b.h)*0.26,ry=rx*1.32,ok=CAM.ck&&CAM.ck.ok;
+  const cx=b.x+b.w/2,cy=b.y+b.h*0.46,rx=Math.min(b.w,b.h)*0.26,ry=rx*1.32,fok=CAM.ck&&CAM.ck.ok;
+  const sens=!!CAM.gv&&Date.now()-CAM.g<3000,R=CAM.roll,P=CAM.pitch,lv=!sens||(CAM.okH?(Math.abs(R)<1&&Math.abs(P)<2):(Math.abs(R)<0.7&&Math.abs(P)<1.5));CAM.okH=sens&&lv;const ok=fok&&lv;
   c.save();c.beginPath();c.rect(0,0,b.W,b.H);c.ellipse(cx,cy,rx,ry,0,0,7);c.fillStyle='rgba(14,63,57,.45)';c.fill('evenodd');c.restore();
   c.beginPath();c.ellipse(cx,cy,rx,ry,0,0,7);c.lineWidth=4;c.strokeStyle=ok?'rgba(255,70,40,1)':'rgba(47,211,196,.95)';c.stroke();
   c.setLineDash([6,6]);c.lineWidth=1.5;c.strokeStyle='rgba(255,255,255,.85)';c.beginPath();c.moveTo(cx,cy-ry);c.lineTo(cx,cy+ry);c.moveTo(cx-rx,cy-ry*0.12);c.lineTo(cx+rx,cy-ry*0.12);c.stroke();c.setLineDash([]);
   if(CAM.ck&&CAM.ck.L){const L=CAM.ck.L,sx=b.w,sy=b.h;c.fillStyle=ok?'#ff4628':'#ffd600';[...FM.RE,...FM.LE,FM.P.mR,FM.P.mL,FM.P.nose,FM.P.chin].forEach(i=>{c.beginPath();c.arc(b.x+L[i].x*sx,b.y+L[i].y*sy,2.2,0,7);c.fill()})}
-  $('#camS').textContent=CAM.ck?CAM.ck.msg:'顔の分析を読み込んでいます…';$('#camShot').classList.toggle('ok',!!ok)}
+  if(sens){const ty=cy-ry*0.12,RING=12,aP=Math.abs(P),dy0=aP<=2?aP/2*RING:RING+(aP-2)*b.h/50,dy=Math.sign(P)*Math.min(b.h/2,dy0),RV=Math.max(-45,Math.min(45,R*2)),col=lv?'rgba(255,70,40,1)':'rgba(255,214,0,1)';
+    if(!lv){c.strokeStyle='rgba(255,214,0,.95)';c.lineWidth=6;c.strokeRect(b.x+3,b.y+3,b.w-6,b.h-6)}
+    c.lineWidth=2;c.strokeStyle='rgba(255,255,255,.9)';c.beginPath();c.arc(cx,ty,RING,0,7);c.stroke();
+    c.save();c.translate(cx,ty+dy);c.rotate(-RV*Math.PI/180);c.strokeStyle=col;c.lineWidth=lv?2.5:2;c.beginPath();c.moveTo(-b.w,0);c.lineTo(b.w,0);c.stroke();c.restore();
+    c.beginPath();c.arc(cx,ty+dy,9,0,7);c.fillStyle=lv?'#ff4628':'#ffd600';c.fill()}
+  const tilt=sens?`左右 ${R>=0?'+':''}${R.toFixed(1)}°・上下 ${P>=0?'+':''}${P.toFixed(1)}°`:'';
+  $('#camS').textContent=!CAM.ck?'顔の分析を読み込んでいます…':sens&&!lv?'端末が傾いています（'+tilt+'）':CAM.ck.msg+(tilt?'　'+tilt:'');$('#camS').classList.toggle('ng',sens&&!lv);$('#camShot').classList.toggle('ok',!!ok)}
 function camShoot(){const v=$('#cv');if(!v.videoWidth)return;const k=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight)),cv=document.createElement('canvas');cv.width=Math.round(v.videoWidth*k);cv.height=Math.round(v.videoHeight*k);cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
-  CAM.pv=cv;cancelAnimationFrame(CAM.raf);try{v.pause()}catch(e){}$('#camPvT').textContent=(CAM.k==='B'?'施術前':'施術後')+'：この写真でよろしいですか？'+(CAM.ck&&!CAM.ck.ok?'（'+CAM.ck.msg+'）':'');$('#camPv').hidden=false;$('#cam').classList.add('pv')}
+  CAM.pv=cv;cancelAnimationFrame(CAM.raf);try{v.pause()}catch(e){}$('#camPvT').textContent=(CAM.k==='B'?'施術前':'施術後')+'：この写真でよろしいですか？'+(CAM.ck&&!CAM.ck.ok?'（'+CAM.ck.msg+'）':CAM.gv&&Date.now()-CAM.g<3000&&!CAM.okH?'（端末が傾いていました）':'');$('#camPv').hidden=false;$('#cam').classList.add('pv')}
 $('#camShot').onclick=camShoot;$('#camX').onclick=camClose;
 $('#camFlip').onclick=async()=>{CAM.facing=CAM.facing==='user'?'environment':'user';if(!(await camStart())){CAM.facing=CAM.facing==='user'?'environment':'user';await camStart()}};
 $('#camRe').onclick=()=>{$('#camPv').hidden=true;$('#cam').classList.remove('pv');try{$('#cv').play()}catch(e){}CAM.pv=null;loop()};
